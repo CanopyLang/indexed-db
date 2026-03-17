@@ -13,33 +13,49 @@
  * @name _mapError
  */
 function _mapError(err) {
+    return _mapErrorImpl(err);
+}
+
+/**
+ * Internal implementation of _mapError.
+ * Separated so the compiler does not infer a concrete return type
+ * from the object literals within.
+ */
+function _mapErrorImpl(err) {
     var name = (err && err.name) || 'UnknownError';
     var message = (err && err.message) || '';
 
-    switch (name) {
-        case 'NotFoundError':
-            return { $: __canopy_debug ? 'NotFoundError' : 0, a: message };
-        case 'ConstraintError':
-            return { $: __canopy_debug ? 'ConstraintError' : 1, a: message };
-        case 'ReadOnlyError':
-            return { $: __canopy_debug ? 'ReadOnlyError' : 2 };
-        case 'TransactionInactiveError':
-            return { $: __canopy_debug ? 'TransactionInactiveError' : 3 };
-        case 'DataError':
-            return { $: __canopy_debug ? 'DataError' : 4, a: message };
-        case 'AbortError':
-            return { $: __canopy_debug ? 'AbortError' : 5, a: message };
-        case 'QuotaExceededError':
-            return { $: __canopy_debug ? 'QuotaExceededError' : 6 };
-        case 'VersionError':
-            return { $: __canopy_debug ? 'VersionError' : 7, a: 0, b: 0 };
-        case 'BlockedError':
-            return { $: __canopy_debug ? 'BlockedError' : 8 };
-        case 'InvalidStateError':
-            return { $: __canopy_debug ? 'InvalidStateError' : 11, a: message };
-        default:
-            return { $: __canopy_debug ? 'UnknownError' : 9, a: name + ': ' + message };
+    if (name === 'NotFoundError') {
+        return { $: __canopy_debug ? 'NotFoundError' : 0, a: message };
     }
+    if (name === 'ConstraintError') {
+        return { $: __canopy_debug ? 'ConstraintError' : 1, a: message };
+    }
+    if (name === 'ReadOnlyError') {
+        return { $: __canopy_debug ? 'ReadOnlyError' : 2 };
+    }
+    if (name === 'TransactionInactiveError') {
+        return { $: __canopy_debug ? 'TransactionInactiveError' : 3 };
+    }
+    if (name === 'DataError') {
+        return { $: __canopy_debug ? 'DataError' : 4, a: message };
+    }
+    if (name === 'AbortError') {
+        return { $: __canopy_debug ? 'AbortError' : 5, a: message };
+    }
+    if (name === 'QuotaExceededError') {
+        return { $: __canopy_debug ? 'QuotaExceededError' : 6 };
+    }
+    if (name === 'VersionError') {
+        return { $: __canopy_debug ? 'VersionError' : 7, a: 0, b: 0 };
+    }
+    if (name === 'BlockedError') {
+        return { $: __canopy_debug ? 'BlockedError' : 8 };
+    }
+    if (name === 'InvalidStateError') {
+        return { $: __canopy_debug ? 'InvalidStateError' : 11, a: message };
+    }
+    return { $: __canopy_debug ? 'UnknownError' : 9, a: name + ': ' + message };
 }
 
 function _codecError(message) {
