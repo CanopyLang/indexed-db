@@ -1,0 +1,116 @@
+module IndexedDb.Error exposing
+    ( Error(..)
+    , fromDomException
+    , errorToString
+    )
+
+
+{-| Error types for all IndexedDB operations.
+
+Covers the full range of DOMException names that IndexedDB can produce,
+plus Canopy-specific errors for codec failures.
+
+@docs Error, fromDomException, errorToString
+-}
+
+
+{-| Errors that can occur during IndexedDB operations.
+
+Covers the full range of DOMException names that IndexedDB can produce,
+plus Canopy-specific errors for codec failures.
+-}
+type Error
+    = NotFoundError String
+    | ConstraintError String
+    | ReadOnlyError
+    | TransactionInactiveError
+    | DataError String
+    | AbortError String
+    | QuotaExceededError
+    | VersionError Int Int
+    | BlockedError
+    | UnknownError String
+    | CodecError String
+    | InvalidStateError String
+
+
+{-| Convert a raw DOMException name and message into a typed Error.
+
+Maps standard DOMException names to the corresponding Error constructor.
+Unrecognized exception names become UnknownError.
+-}
+fromDomException : String -> String -> Error
+fromDomException name message =
+    if name == "NotFoundError" then
+        NotFoundError message
+
+    else if name == "ConstraintError" then
+        ConstraintError message
+
+    else if name == "ReadOnlyError" then
+        ReadOnlyError
+
+    else if name == "TransactionInactiveError" then
+        TransactionInactiveError
+
+    else if name == "DataError" then
+        DataError message
+
+    else if name == "AbortError" then
+        AbortError message
+
+    else if name == "QuotaExceededError" then
+        QuotaExceededError
+
+    else if name == "InvalidStateError" then
+        InvalidStateError message
+
+    else
+        UnknownError (name ++ ": " ++ message)
+
+
+{-| Convert an Error to a human-readable string description.
+
+Useful for displaying error messages in the UI or for logging.
+-}
+errorToString : Error -> String
+errorToString error =
+    case error of
+        NotFoundError msg ->
+            "NotFoundError: " ++ msg
+
+        ConstraintError msg ->
+            "ConstraintError: " ++ msg
+
+        ReadOnlyError ->
+            "ReadOnlyError: attempted write in a readonly transaction"
+
+        TransactionInactiveError ->
+            "TransactionInactiveError: transaction has already completed"
+
+        DataError msg ->
+            "DataError: " ++ msg
+
+        AbortError msg ->
+            "AbortError: " ++ msg
+
+        QuotaExceededError ->
+            "QuotaExceededError: storage quota exceeded"
+
+        VersionError requested current ->
+            "VersionError: requested version "
+                ++ String.fromInt requested
+                ++ " but current version is "
+                ++ String.fromInt current
+
+        BlockedError ->
+            "BlockedError: database upgrade blocked by open connections"
+
+        UnknownError msg ->
+            "UnknownError: " ++ msg
+
+        CodecError msg ->
+            "CodecError: " ++ msg
+
+        InvalidStateError msg ->
+            "InvalidStateError: " ++ msg

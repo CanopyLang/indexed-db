@@ -1,0 +1,178 @@
+module IndexedDb.Cursor exposing
+    ( Direction(..)
+    , Step(..)
+    , CursorAction(..)
+    , directionToString
+    , fold
+    , foldIn
+    , foldIndex
+    , foldWhile
+    , update
+    )
+
+
+{-| Cursor-based iteration for memory-efficient traversal of large datasets.
+
+Cursors process records one at a time without loading the entire result set
+into memory. Essential for stores with thousands of records.
+
+@docs Direction, Step, CursorAction
+@docs directionToString
+@docs fold, foldIn, foldIndex, foldWhile, update
+-}
+
+
+import IndexedDb.Error exposing (Error)
+import IndexedDb.Range as Range exposing (Range)
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Task exposing (Task)
+
+foreign import javascript "external/indexed-db.js" as IndexedDbFFI
+
+
+{-| Direction for cursor traversal. -}
+type Direction
+    = Forward
+    | Reverse
+    | ForwardUnique
+    | ReverseUnique
+
+
+{-| Control value for foldWhile. -}
+type Step acc
+    = Continue acc
+    | Stop acc
+
+
+{-| Action to take on a record during cursor update. -}
+type CursorAction a
+    = Keep
+    | Replace a
+    | Delete
+
+
+{-| Convert a cursor Direction to its IDBCursor direction string.
+
+Used by the FFI layer to pass the correct direction to the browser API.
+-}
+directionToString : Direction -> String
+directionToString direction =
+    case direction of
+        Forward ->
+            "next"
+
+        Reverse ->
+            "prev"
+
+        ForwardUnique ->
+            "nextunique"
+
+        ReverseUnique ->
+            "prevunique"
+
+
+{-| Fold over all records in a store using a cursor.
+
+Processes records one at a time without loading the entire result set into
+memory. Essential for stores with thousands of records.
+
+    Cursor.fold db "orders" orderCodec Nothing Forward
+        (\order acc -> acc + order.total)
+        0.0
+-}
+fold :
+    db
+    -> String
+    -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a }
+    -> Maybe Range
+    -> Direction
+    -> (a -> acc -> acc)
+    -> acc
+    -> Task Error acc
+fold db storeName codec maybeRange direction step init =
+    IndexedDbFFI.cursorFold db storeName codec.decoder (Range.encodeMaybeRange maybeRange) (directionToString direction) step init
+
+
+{-| Fold over records within an existing transaction. -}
+foldIn :
+    txn
+    -> String
+    -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a }
+    -> Maybe Range
+    -> Direction
+    -> (a -> acc -> acc)
+    -> acc
+    -> Task Error acc
+foldIn txn storeName codec maybeRange direction step init =
+    IndexedDbFFI.cursorFoldIn txn storeName codec.decoder (Range.encodeMaybeRange maybeRange) (directionToString direction) step init
+
+
+{-| Fold over records in an index using a cursor.
+
+    Cursor.foldIndex db "orders" "byDate" orderCodec Nothing Reverse
+        (\order acc -> acc ++ [ order ])
+        []
+-}
+foldIndex :
+    db
+    -> String
+    -> String
+    -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a }
+    -> Maybe Range
+    -> Direction
+    -> (a -> acc -> acc)
+    -> acc
+    -> Task Error acc
+foldIndex db storeName indexName codec maybeRange direction step init =
+    IndexedDbFFI.cursorFoldIndex db storeName indexName codec.decoder (Range.encodeMaybeRange maybeRange) (directionToString direction) step init
+
+
+{-| Fold with early termination.
+
+The step function returns a Step value to control iteration.
+
+    Cursor.foldWhile db "users" userCodec Nothing Forward
+        (\user acc ->
+            if List.length acc >= 20 then
+                Cursor.Stop acc
+            else
+                Cursor.Continue (acc ++ [ user ])
+        )
+        []
+-}
+foldWhile :
+    db
+    -> String
+    -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a }
+    -> Maybe Range
+    -> Direction
+    -> (a -> acc -> Step acc)
+    -> acc
+    -> Task Error acc
+foldWhile db storeName codec maybeRange direction step init =
+    IndexedDbFFI.cursorFoldWhile db storeName codec.decoder (Range.encodeMaybeRange maybeRange) (directionToString direction) step init
+
+
+{-| Update or delete records during cursor iteration.
+
+The step function receives each record and returns an action.
+
+    Cursor.update db "todos" todoCodec Nothing Forward
+        (\todo ->
+            if todo.completed then
+                Cursor.Delete
+            else
+                Cursor.Keep
+        )
+-}
+update :
+    db
+    -> String
+    -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a }
+    -> Maybe Range
+    -> Direction
+    -> (a -> CursorAction a)
+    -> Task Error ()
+update db storeName codec maybeRange direction action =
+    IndexedDbFFI.cursorUpdate db storeName codec.encoder codec.decoder (Range.encodeMaybeRange maybeRange) (directionToString direction) action

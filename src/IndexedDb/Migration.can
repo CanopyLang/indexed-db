@@ -1,0 +1,221 @@
+module IndexedDb.Migration exposing
+    ( MigrationStep(..)
+    , StoreConfig
+    , IndexConfig
+    , Schema
+    , store
+    , autoStore
+    , index
+    , uniqueIndex
+    , multiEntryIndex
+    , storeWithConfig
+    , schemaVersion
+    , migrationStepToString
+    )
+
+
+{-| Schema versioning and migration steps for IndexedDB.
+
+Provides a declarative DSL for expressing database schema changes.
+Migrations run inside the special versionchange transaction that the
+browser creates during onupgradeneeded.
+
+@docs MigrationStep, StoreConfig, IndexConfig, Schema
+@docs store, autoStore, index, uniqueIndex, multiEntryIndex
+@docs storeWithConfig, schemaVersion, migrationStepToString
+-}
+
+
+{-| A single migration step applied during a version upgrade.
+
+Migrations run inside the special versionchange transaction that the
+browser creates during onupgradeneeded. They execute in order.
+-}
+type MigrationStep
+    = CreateStore StoreConfig
+    | DeleteStore String
+    | CreateIndex IndexConfig
+    | DeleteIndex String String
+
+
+{-| Configuration for creating an object store. -}
+type alias StoreConfig =
+    { name : String
+    , keyPath : Maybe String
+    , autoIncrement : Bool
+    }
+
+
+{-| Configuration for creating an index on an object store. -}
+type alias IndexConfig =
+    { storeName : String
+    , indexName : String
+    , keyPath : String
+    , unique : Bool
+    , multiEntry : Bool
+    }
+
+
+{-| A versioned schema definition.
+
+Each version number maps to a list of migration steps. When the database
+is opened, all migrations from the current version to the requested version
+are applied in order.
+-}
+type alias Schema =
+    List { version : Int, steps : List MigrationStep }
+
+
+{-| Convenience: create a store with in-line keys and no auto-increment.
+
+    Migration.store "users" "id"
+-}
+store : String -> String -> MigrationStep
+store name keyPath =
+    CreateStore
+        { name = name
+        , keyPath = Just keyPath
+        , autoIncrement = False
+        }
+
+
+{-| Convenience: create a store with auto-incrementing keys and no keyPath.
+
+    Migration.autoStore "logs"
+-}
+autoStore : String -> MigrationStep
+autoStore name =
+    CreateStore
+        { name = name
+        , keyPath = Nothing
+        , autoIncrement = True
+        }
+
+
+{-| Convenience: create a non-unique, single-entry index.
+
+    Migration.index "users" "byEmail" "email"
+-}
+index : String -> String -> String -> MigrationStep
+index storeName indexName keyPath =
+    CreateIndex
+        { storeName = storeName
+        , indexName = indexName
+        , keyPath = keyPath
+        , unique = False
+        , multiEntry = False
+        }
+
+
+{-| Convenience: create a unique index.
+
+    Migration.uniqueIndex "users" "byEmail" "email"
+-}
+uniqueIndex : String -> String -> String -> MigrationStep
+uniqueIndex storeName indexName keyPath =
+    CreateIndex
+        { storeName = storeName
+        , indexName = indexName
+        , keyPath = keyPath
+        , unique = True
+        , multiEntry = False
+        }
+
+
+{-| Convenience: create a multi-entry index.
+
+When the indexed property is an array, each array element is indexed
+separately, allowing queries that match any element.
+
+    Migration.multiEntryIndex "posts" "byTag" "tags"
+-}
+multiEntryIndex : String -> String -> String -> MigrationStep
+multiEntryIndex storeName indexName keyPath =
+    CreateIndex
+        { storeName = storeName
+        , indexName = indexName
+        , keyPath = keyPath
+        , unique = False
+        , multiEntry = True
+        }
+
+
+{-| Create a store with full configuration control.
+
+    Migration.storeWithConfig
+        { name = "users"
+        , keyPath = Just "id"
+        , autoIncrement = True
+        }
+-}
+storeWithConfig : StoreConfig -> MigrationStep
+storeWithConfig config =
+    CreateStore config
+
+
+{-| Create a versioned schema entry with the given version and steps.
+
+    Migration.schemaVersion 1
+        [ Migration.store "todos" "id"
+        , Migration.index "todos" "byDate" "createdAt"
+        ]
+-}
+schemaVersion : Int -> List MigrationStep -> { version : Int, steps : List MigrationStep }
+schemaVersion version steps =
+    { version = version, steps = steps }
+
+
+{-| Convert a migration step to a human-readable description.
+
+Useful for logging and debugging migration execution.
+-}
+migrationStepToString : MigrationStep -> String
+migrationStepToString step =
+    case step of
+        CreateStore config ->
+            let
+                keyInfo =
+                    case config.keyPath of
+                        Just kp ->
+                            "keyPath=" ++ kp
+
+                        Nothing ->
+                            "out-of-line keys"
+
+                autoInfo =
+                    if config.autoIncrement then
+                        ", autoIncrement"
+                    else
+                        ""
+            in
+            "CreateStore \"" ++ config.name ++ "\" (" ++ keyInfo ++ autoInfo ++ ")"
+
+        DeleteStore name ->
+            "DeleteStore \"" ++ name ++ "\""
+
+        CreateIndex config ->
+            let
+                uniqueInfo =
+                    if config.unique then
+                        ", unique"
+                    else
+                        ""
+
+                multiInfo =
+                    if config.multiEntry then
+                        ", multiEntry"
+                    else
+                        ""
+            in
+            "CreateIndex \""
+                ++ config.indexName
+                ++ "\" on \""
+                ++ config.storeName
+                ++ "\" (keyPath="
+                ++ config.keyPath
+                ++ uniqueInfo
+                ++ multiInfo
+                ++ ")"
+
+        DeleteIndex storeName indexName ->
+            "DeleteIndex \"" ++ indexName ++ "\" from \"" ++ storeName ++ "\""

@@ -1,0 +1,100 @@
+module IndexedDb.Index exposing
+    ( get
+    , getIn
+    , getAll
+    , getAllIn
+    , getAllWithLimit
+    , getKey
+    , getAllKeys
+    , count
+    )
+
+
+{-| Index-based queries for IndexedDB.
+
+Indexes allow efficient lookups by non-primary-key properties. All
+operations accept a Database or Transaction handle, the store name,
+the index name, and return a Task.
+
+@docs get, getIn
+@docs getAll, getAllIn, getAllWithLimit
+@docs getKey, getAllKeys
+@docs count
+-}
+
+
+import IndexedDb.Error exposing (Error)
+import IndexedDb.Range as Range exposing (Range)
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Task exposing (Task)
+
+foreign import javascript "external/indexed-db.js" as IndexedDbFFI
+
+
+{-| Get a single record by index value.
+
+Returns the first record where the indexed property matches the given key.
+
+    Index.get db "users" "byEmail" userCodec (Json.Encode.string "alice@example.com")
+-}
+get : db -> String -> String -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a } -> Encode.Value -> Task Error (Maybe a)
+get db storeName indexName codec key =
+    IndexedDbFFI.indexGet db storeName indexName codec.decoder key
+
+
+{-| Get a single record by index value within a transaction. -}
+getIn : txn -> String -> String -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a } -> Encode.Value -> Task Error (Maybe a)
+getIn txn storeName indexName codec key =
+    IndexedDbFFI.indexGetIn txn storeName indexName codec.decoder key
+
+
+{-| Get all records matching an index query, optionally filtered by range.
+
+    Index.getAll db "users" "byAge" userCodec
+        (Just (Range.bound (Json.Encode.int 18) (Json.Encode.int 30) False False))
+-}
+getAll : db -> String -> String -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a } -> Maybe Range -> Task Error (List a)
+getAll db storeName indexName codec maybeRange =
+    IndexedDbFFI.indexGetAll db storeName indexName codec.decoder (Range.encodeMaybeRange maybeRange)
+
+
+{-| Get all records by index within a transaction. -}
+getAllIn : txn -> String -> String -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a } -> Maybe Range -> Task Error (List a)
+getAllIn txn storeName indexName codec maybeRange =
+    IndexedDbFFI.indexGetAllIn txn storeName indexName codec.decoder (Range.encodeMaybeRange maybeRange)
+
+
+{-| Get all records by index, limited to a maximum count. -}
+getAllWithLimit : db -> String -> String -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a } -> Maybe Range -> Int -> Task Error (List a)
+getAllWithLimit db storeName indexName codec maybeRange limit =
+    IndexedDbFFI.indexGetAllWithLimit db storeName indexName codec.decoder (Range.encodeMaybeRange maybeRange) limit
+
+
+{-| Get the primary key of the first record matching an index key.
+
+    Index.getKey db "users" "byEmail" (Json.Encode.string "alice@example.com")
+-}
+getKey : db -> String -> String -> Encode.Value -> Task Error (Maybe Encode.Value)
+getKey db storeName indexName key =
+    IndexedDbFFI.indexGetKey db storeName indexName key
+
+
+{-| Get all primary keys matching an index query, optionally filtered by range.
+
+    Index.getAllKeys db "users" "byAge"
+        (Just (Range.bound (Json.Encode.int 18) (Json.Encode.int 30) False False))
+-}
+getAllKeys : db -> String -> String -> Maybe Range -> Task Error (List Encode.Value)
+getAllKeys db storeName indexName maybeRange =
+    IndexedDbFFI.indexGetAllKeys db storeName indexName (Range.encodeMaybeRange maybeRange)
+
+
+{-| Count records matching an index query, optionally filtered by range.
+
+    Index.count db "users" "byAge"
+        (Just (Range.lowerBound (Json.Encode.int 18) False))
+-}
+count : db -> String -> String -> Maybe Range -> Task Error Int
+count db storeName indexName maybeRange =
+    IndexedDbFFI.indexCount db storeName indexName (Range.encodeMaybeRange maybeRange)

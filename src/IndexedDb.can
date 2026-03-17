@@ -1,0 +1,159 @@
+module IndexedDb exposing
+    ( Database
+    , Transaction
+    , TransactionMode(..)
+    , OpenConfig
+    , open
+    , close
+    , deleteDatabase
+    , transaction
+    , readWriteTransaction
+    , transactionModeToString
+    , isAvailable
+    )
+
+
+{-| Type-safe IndexedDB client with schema versioning, JSON Codec
+integration, and a fully asynchronous Task-based API.
+
+This is the top-level module for opening, closing, and deleting databases.
+Use IndexedDb.Store for CRUD operations, IndexedDb.Index for index queries,
+and IndexedDb.Cursor for fold-based iteration.
+
+# Database Lifecycle
+@docs Database, open, close, deleteDatabase
+
+# Transactions
+@docs Transaction, TransactionMode, transaction, readWriteTransaction
+
+# Configuration
+@docs OpenConfig, transactionModeToString
+-}
+
+
+import Capability exposing (Available(..))
+import IndexedDb.Error exposing (Error)
+import IndexedDb.Migration as Migration
+import Task exposing (Task)
+
+foreign import javascript "external/indexed-db.js" as IndexedDbFFI
+
+
+{-| An opaque handle to an open IndexedDB database.
+
+Obtained by calling open. Must be passed to store and index operations.
+The handle remains valid until close is called or the page unloads.
+-}
+type Database
+    = Database
+
+
+{-| An opaque handle to an active transaction.
+
+Transactions are created implicitly by store/index operations, or
+explicitly via transaction and readWriteTransaction for batching
+multiple operations atomically.
+-}
+type Transaction
+    = Transaction
+
+
+{-| Mode for a transaction. -}
+type TransactionMode
+    = ReadOnly
+    | ReadWrite
+
+
+{-| Configuration for opening a database. -}
+type alias OpenConfig =
+    { name : String
+    , version : Int
+    , schema : Migration.Schema
+    }
+
+
+{-| Open (or create) an IndexedDB database.
+
+If the database does not exist, it is created and all schema migrations
+up to version are applied. If it exists at a lower version, migrations
+from the current version to the requested version are applied.
+
+    IndexedDb.open
+        { name = "my-app-db"
+        , version = 1
+        , schema =
+            [ Migration.schemaVersion 1
+                [ Migration.store "todos" "id" ]
+            ]
+        }
+-}
+open : OpenConfig -> Task Error Database
+open config =
+    IndexedDbFFI.openDatabase config.name config.version config.schema
+
+
+{-| Close a database connection.
+
+Outstanding transactions will complete, but no new transactions can
+be started. This is important when multiple tabs need to upgrade
+the database schema.
+-}
+close : Database -> Task Error ()
+close db =
+    IndexedDbFFI.closeDatabase db
+
+
+{-| Delete an entire database by name.
+
+This is irreversible. All data in the database is permanently destroyed.
+-}
+deleteDatabase : String -> Task Error ()
+deleteDatabase name =
+    IndexedDbFFI.deleteDatabase name
+
+
+{-| Create a readonly transaction spanning the given object stores.
+
+Use this to batch multiple read operations into a single transaction for
+consistency (snapshot isolation).
+-}
+transaction : Database -> List String -> Task Error Transaction
+transaction db storeNames =
+    IndexedDbFFI.createTransaction db storeNames "readonly"
+
+
+{-| Create a readwrite transaction spanning the given object stores.
+
+Use this to batch multiple write operations atomically. If any operation
+fails, the entire transaction is rolled back.
+-}
+readWriteTransaction : Database -> List String -> Task Error Transaction
+readWriteTransaction db storeNames =
+    IndexedDbFFI.createTransaction db storeNames "readwrite"
+
+
+{-| Convert a TransactionMode to its string representation.
+
+Used by the FFI layer to pass the correct mode to the browser API.
+-}
+transactionModeToString : TransactionMode -> String
+transactionModeToString mode =
+    case mode of
+        ReadOnly ->
+            "readonly"
+
+        ReadWrite ->
+            "readwrite"
+
+
+{-| Check whether IndexedDB is available in this browser.
+
+Returns an Available value indicating the level of support.
+Use this for graceful degradation in older browsers.
+
+    IndexedDb.isAvailable
+        |> Task.perform GotAvailability
+-}
+isAvailable : Task Never Available
+isAvailable =
+    IndexedDbFFI.isAvailable ()

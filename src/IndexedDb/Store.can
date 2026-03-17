@@ -1,0 +1,186 @@
+module IndexedDb.Store exposing
+    ( put
+    , putWithKey
+    , putIn
+    , putWithKeyIn
+    , get
+    , getIn
+    , getAll
+    , getAllIn
+    , getAllWithLimit
+    , delete
+    , deleteIn
+    , deleteRange
+    , clear
+    , clearIn
+    , count
+    , countIn
+    , getAllKeys
+    )
+
+
+{-| Object store CRUD operations for IndexedDB.
+
+All operations accept a Database or Transaction handle and return a Task.
+For stores with in-line keys (keyPath), use put. For out-of-line keys,
+use putWithKey.
+
+@docs put, putWithKey, putIn, putWithKeyIn
+@docs get, getIn
+@docs getAll, getAllIn, getAllWithLimit
+@docs delete, deleteIn, deleteRange
+@docs clear, clearIn
+@docs count, countIn
+@docs getAllKeys
+-}
+
+
+import IndexedDb.Error exposing (Error)
+import IndexedDb.Range as Range exposing (Range)
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Task exposing (Task)
+
+foreign import javascript "external/indexed-db.js" as IndexedDbFFI
+
+
+{-| Put a value into an object store, creating or updating the record.
+
+For stores with in-line keys (keyPath), the key is extracted from the value.
+
+    Store.put db "todos" todoCodec myTodo
+-}
+put : db -> String -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a } -> a -> Task Error ()
+put db storeName codec value =
+    IndexedDbFFI.storePut db storeName (codec.encoder value)
+
+
+{-| Put a value with an explicit key. For out-of-line key stores.
+
+    Store.putWithKey db "logs" logCodec (Json.Encode.int 42) myLog
+-}
+putWithKey : db -> String -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a } -> Encode.Value -> a -> Task Error ()
+putWithKey db storeName codec key value =
+    IndexedDbFFI.storePutWithKey db storeName key (codec.encoder value)
+
+
+{-| Put a value within an existing transaction.
+
+    Store.putIn txn "todos" todoCodec myTodo
+-}
+putIn : txn -> String -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a } -> a -> Task Error ()
+putIn txn storeName codec value =
+    IndexedDbFFI.storePutIn txn storeName (codec.encoder value)
+
+
+{-| Put a value with an explicit key within an existing transaction. -}
+putWithKeyIn : txn -> String -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a } -> Encode.Value -> a -> Task Error ()
+putWithKeyIn txn storeName codec key value =
+    IndexedDbFFI.storePutWithKeyIn txn storeName key (codec.encoder value)
+
+
+{-| Get a single record by key.
+
+Returns Nothing if the key does not exist in the store.
+
+    Store.get db "todos" todoCodec (Json.Encode.string "todo-1")
+-}
+get : db -> String -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a } -> Encode.Value -> Task Error (Maybe a)
+get db storeName codec key =
+    IndexedDbFFI.storeGet db storeName codec.decoder key
+
+
+{-| Get a single record by key within an existing transaction. -}
+getIn : txn -> String -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a } -> Encode.Value -> Task Error (Maybe a)
+getIn txn storeName codec key =
+    IndexedDbFFI.storeGetIn txn storeName codec.decoder key
+
+
+{-| Get all records from a store, optionally filtered by a key range.
+
+    -- All todos
+    Store.getAll db "todos" todoCodec Nothing
+-}
+getAll : db -> String -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a } -> Maybe Range -> Task Error (List a)
+getAll db storeName codec maybeRange =
+    IndexedDbFFI.storeGetAll db storeName codec.decoder (Range.encodeMaybeRange maybeRange)
+
+
+{-| Get all records within an existing transaction. -}
+getAllIn : txn -> String -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a } -> Maybe Range -> Task Error (List a)
+getAllIn txn storeName codec maybeRange =
+    IndexedDbFFI.storeGetAllIn txn storeName codec.decoder (Range.encodeMaybeRange maybeRange)
+
+
+{-| Get all records, limited to a maximum count.
+
+    Store.getAllWithLimit db "todos" todoCodec Nothing 50
+-}
+getAllWithLimit : db -> String -> { encoder : a -> Encode.Value, decoder : Decode.Decoder a } -> Maybe Range -> Int -> Task Error (List a)
+getAllWithLimit db storeName codec maybeRange limit =
+    IndexedDbFFI.storeGetAllWithLimit db storeName codec.decoder (Range.encodeMaybeRange maybeRange) limit
+
+
+{-| Delete a record by key.
+
+    Store.delete db "todos" (Json.Encode.string "todo-1")
+-}
+delete : db -> String -> Encode.Value -> Task Error ()
+delete db storeName key =
+    IndexedDbFFI.storeDelete db storeName key
+
+
+{-| Delete a record by key within an existing transaction. -}
+deleteIn : txn -> String -> Encode.Value -> Task Error ()
+deleteIn txn storeName key =
+    IndexedDbFFI.storeDeleteIn txn storeName key
+
+
+{-| Delete all records matching a key range.
+
+    Store.deleteRange db "logs" (Range.upperBound (Json.Encode.int oldTimestamp) False)
+-}
+deleteRange : db -> String -> Range -> Task Error ()
+deleteRange db storeName range =
+    IndexedDbFFI.storeDeleteRange db storeName (Range.encodeRange range)
+
+
+{-| Clear all records from a store.
+
+    Store.clear db "todos"
+-}
+clear : db -> String -> Task Error ()
+clear db storeName =
+    IndexedDbFFI.storeClear db storeName
+
+
+{-| Clear all records within an existing transaction. -}
+clearIn : txn -> String -> Task Error ()
+clearIn txn storeName =
+    IndexedDbFFI.storeClearIn txn storeName
+
+
+{-| Count the number of records in a store, optionally filtered by key range.
+
+    Store.count db "todos" Nothing
+-}
+count : db -> String -> Maybe Range -> Task Error Int
+count db storeName maybeRange =
+    IndexedDbFFI.storeCount db storeName (Range.encodeMaybeRange maybeRange)
+
+
+{-| Count records within an existing transaction. -}
+countIn : txn -> String -> Maybe Range -> Task Error Int
+countIn txn storeName maybeRange =
+    IndexedDbFFI.storeCountIn txn storeName (Range.encodeMaybeRange maybeRange)
+
+
+{-| Get all keys from a store, optionally filtered by a key range.
+
+More efficient than getAll when you only need keys, not values.
+
+    Store.getAllKeys db "todos" Nothing
+-}
+getAllKeys : db -> String -> Maybe Range -> Task Error (List Encode.Value)
+getAllKeys db storeName maybeRange =
+    IndexedDbFFI.storeGetAllKeys db storeName (Range.encodeMaybeRange maybeRange)

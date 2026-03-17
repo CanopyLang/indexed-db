@@ -1,0 +1,666 @@
+module Test.IndexedDb exposing (main, tests)
+
+import Basics exposing (..)
+import Expect
+import IndexedDb
+import IndexedDb.Cursor as Cursor
+import IndexedDb.Error as Error
+import IndexedDb.Migration as Migration
+import IndexedDb.Range as Range
+import Json.Encode as Encode
+import Maybe exposing (..)
+import Test exposing (..)
+
+
+main : Test
+main =
+    tests
+
+
+tests : Test
+tests =
+    describe "IndexedDb"
+        [ errorTests
+        , rangeTests
+        , migrationTests
+        , cursorTests
+        , transactionModeTests
+        ]
+
+
+
+-- ERROR TESTS
+
+
+errorTests : Test
+errorTests =
+    describe "Error"
+        [ fromDomExceptionTests
+        , errorToStringTests
+        ]
+
+
+fromDomExceptionTests : Test
+fromDomExceptionTests =
+    describe "fromDomException"
+        [ test "maps NotFoundError" <|
+            \() ->
+                Error.fromDomException "NotFoundError" "store not found"
+                    |> expectNotFoundError "store not found"
+        , test "maps ConstraintError" <|
+            \() ->
+                Error.fromDomException "ConstraintError" "duplicate key"
+                    |> expectConstraintError "duplicate key"
+        , test "maps ReadOnlyError" <|
+            \() ->
+                Error.fromDomException "ReadOnlyError" "ignored"
+                    |> expectReadOnlyError
+        , test "maps TransactionInactiveError" <|
+            \() ->
+                Error.fromDomException "TransactionInactiveError" "ignored"
+                    |> expectTransactionInactiveError
+        , test "maps DataError" <|
+            \() ->
+                Error.fromDomException "DataError" "invalid key"
+                    |> expectDataError "invalid key"
+        , test "maps AbortError" <|
+            \() ->
+                Error.fromDomException "AbortError" "txn aborted"
+                    |> expectAbortError "txn aborted"
+        , test "maps QuotaExceededError" <|
+            \() ->
+                Error.fromDomException "QuotaExceededError" "ignored"
+                    |> expectQuotaExceededError
+        , test "maps InvalidStateError" <|
+            \() ->
+                Error.fromDomException "InvalidStateError" "bad state"
+                    |> expectInvalidStateError "bad state"
+        , test "maps unknown error" <|
+            \() ->
+                Error.fromDomException "FooError" "bar"
+                    |> expectUnknownError "FooError: bar"
+        ]
+
+
+expectNotFoundError : String -> Error.Error -> Expect.Expectation
+expectNotFoundError expected err =
+    case err of
+        Error.NotFoundError msg ->
+            Expect.equal expected msg
+
+        _ ->
+            Expect.fail "Expected NotFoundError"
+
+
+expectConstraintError : String -> Error.Error -> Expect.Expectation
+expectConstraintError expected err =
+    case err of
+        Error.ConstraintError msg ->
+            Expect.equal expected msg
+
+        _ ->
+            Expect.fail "Expected ConstraintError"
+
+
+expectReadOnlyError : Error.Error -> Expect.Expectation
+expectReadOnlyError err =
+    case err of
+        Error.ReadOnlyError ->
+            Expect.pass
+
+        _ ->
+            Expect.fail "Expected ReadOnlyError"
+
+
+expectTransactionInactiveError : Error.Error -> Expect.Expectation
+expectTransactionInactiveError err =
+    case err of
+        Error.TransactionInactiveError ->
+            Expect.pass
+
+        _ ->
+            Expect.fail "Expected TransactionInactiveError"
+
+
+expectDataError : String -> Error.Error -> Expect.Expectation
+expectDataError expected err =
+    case err of
+        Error.DataError msg ->
+            Expect.equal expected msg
+
+        _ ->
+            Expect.fail "Expected DataError"
+
+
+expectAbortError : String -> Error.Error -> Expect.Expectation
+expectAbortError expected err =
+    case err of
+        Error.AbortError msg ->
+            Expect.equal expected msg
+
+        _ ->
+            Expect.fail "Expected AbortError"
+
+
+expectQuotaExceededError : Error.Error -> Expect.Expectation
+expectQuotaExceededError err =
+    case err of
+        Error.QuotaExceededError ->
+            Expect.pass
+
+        _ ->
+            Expect.fail "Expected QuotaExceededError"
+
+
+expectInvalidStateError : String -> Error.Error -> Expect.Expectation
+expectInvalidStateError expected err =
+    case err of
+        Error.InvalidStateError msg ->
+            Expect.equal expected msg
+
+        _ ->
+            Expect.fail "Expected InvalidStateError"
+
+
+expectUnknownError : String -> Error.Error -> Expect.Expectation
+expectUnknownError expected err =
+    case err of
+        Error.UnknownError msg ->
+            Expect.equal expected msg
+
+        _ ->
+            Expect.fail "Expected UnknownError"
+
+
+errorToStringTests : Test
+errorToStringTests =
+    describe "errorToString"
+        [ test "NotFoundError" <|
+            \() ->
+                Error.errorToString (Error.NotFoundError "missing")
+                    |> Expect.equal "NotFoundError: missing"
+        , test "ConstraintError" <|
+            \() ->
+                Error.errorToString (Error.ConstraintError "dup key")
+                    |> Expect.equal "ConstraintError: dup key"
+        , test "ReadOnlyError" <|
+            \() ->
+                Error.errorToString Error.ReadOnlyError
+                    |> Expect.equal "ReadOnlyError: attempted write in a readonly transaction"
+        , test "TransactionInactiveError" <|
+            \() ->
+                Error.errorToString Error.TransactionInactiveError
+                    |> Expect.equal "TransactionInactiveError: transaction has already completed"
+        , test "DataError" <|
+            \() ->
+                Error.errorToString (Error.DataError "bad key")
+                    |> Expect.equal "DataError: bad key"
+        , test "AbortError" <|
+            \() ->
+                Error.errorToString (Error.AbortError "rolled back")
+                    |> Expect.equal "AbortError: rolled back"
+        , test "QuotaExceededError" <|
+            \() ->
+                Error.errorToString Error.QuotaExceededError
+                    |> Expect.equal "QuotaExceededError: storage quota exceeded"
+        , test "VersionError" <|
+            \() ->
+                Error.errorToString (Error.VersionError 3 5)
+                    |> Expect.equal "VersionError: requested version 3 but current version is 5"
+        , test "BlockedError" <|
+            \() ->
+                Error.errorToString Error.BlockedError
+                    |> Expect.equal "BlockedError: database upgrade blocked by open connections"
+        , test "UnknownError" <|
+            \() ->
+                Error.errorToString (Error.UnknownError "something")
+                    |> Expect.equal "UnknownError: something"
+        , test "CodecError" <|
+            \() ->
+                Error.errorToString (Error.CodecError "decode failed")
+                    |> Expect.equal "CodecError: decode failed"
+        , test "InvalidStateError" <|
+            \() ->
+                Error.errorToString (Error.InvalidStateError "invalid")
+                    |> Expect.equal "InvalidStateError: invalid"
+        ]
+
+
+
+-- RANGE TESTS
+
+
+rangeTests : Test
+rangeTests =
+    describe "Range"
+        [ rangeConstructorTests
+        , rangeToConfigTests
+        ]
+
+
+rangeConstructorTests : Test
+rangeConstructorTests =
+    describe "constructors"
+        [ test "only creates Only" <|
+            \() ->
+                case Range.only (Encode.int 5) of
+                    Range.Only _ ->
+                        Expect.pass
+
+                    _ ->
+                        Expect.fail "Expected Only"
+        , test "lowerBound creates LowerBound" <|
+            \() ->
+                case Range.lowerBound (Encode.int 10) True of
+                    Range.LowerBound _ isOpen ->
+                        Expect.equal True isOpen
+
+                    _ ->
+                        Expect.fail "Expected LowerBound"
+        , test "lowerBound closed" <|
+            \() ->
+                case Range.lowerBound (Encode.int 10) False of
+                    Range.LowerBound _ isOpen ->
+                        Expect.equal False isOpen
+
+                    _ ->
+                        Expect.fail "Expected LowerBound"
+        , test "upperBound creates UpperBound" <|
+            \() ->
+                case Range.upperBound (Encode.int 100) False of
+                    Range.UpperBound _ isOpen ->
+                        Expect.equal False isOpen
+
+                    _ ->
+                        Expect.fail "Expected UpperBound"
+        , test "upperBound open" <|
+            \() ->
+                case Range.upperBound (Encode.int 100) True of
+                    Range.UpperBound _ isOpen ->
+                        Expect.equal True isOpen
+
+                    _ ->
+                        Expect.fail "Expected UpperBound"
+        , test "bound creates Bound" <|
+            \() ->
+                case Range.bound (Encode.int 1) (Encode.int 99) True False of
+                    Range.Bound _ _ lo up ->
+                        Expect.equal ( True, False ) ( lo, up )
+
+                    _ ->
+                        Expect.fail "Expected Bound"
+        ]
+
+
+rangeToConfigTests : Test
+rangeToConfigTests =
+    describe "rangeToConfig"
+        [ test "Only config" <|
+            \() ->
+                let
+                    config = Range.rangeToConfig (Range.only (Encode.int 5))
+                in
+                Expect.equal "only" config.rangeType
+        , test "LowerBound config" <|
+            \() ->
+                let
+                    config = Range.rangeToConfig (Range.lowerBound (Encode.int 10) True)
+                in
+                Expect.equal ( "lowerBound", True ) ( config.rangeType, config.lowerOpen )
+        , test "UpperBound config" <|
+            \() ->
+                let
+                    config = Range.rangeToConfig (Range.upperBound (Encode.int 50) False)
+                in
+                Expect.equal ( "upperBound", False ) ( config.rangeType, config.upperOpen )
+        , test "Bound config" <|
+            \() ->
+                let
+                    config = Range.rangeToConfig (Range.bound (Encode.int 1) (Encode.int 99) True False)
+                in
+                Expect.equal ( "bound", True, False ) ( config.rangeType, config.lowerOpen, config.upperOpen )
+        , test "Only lowerOpen is False" <|
+            \() ->
+                let
+                    config = Range.rangeToConfig (Range.only (Encode.string "x"))
+                in
+                Expect.equal False config.lowerOpen
+        , test "Only upperOpen is False" <|
+            \() ->
+                let
+                    config = Range.rangeToConfig (Range.only (Encode.string "x"))
+                in
+                Expect.equal False config.upperOpen
+        , test "LowerBound upperOpen is False" <|
+            \() ->
+                let
+                    config = Range.rangeToConfig (Range.lowerBound (Encode.int 10) True)
+                in
+                Expect.equal False config.upperOpen
+        , test "UpperBound lowerOpen is False" <|
+            \() ->
+                let
+                    config = Range.rangeToConfig (Range.upperBound (Encode.int 10) True)
+                in
+                Expect.equal False config.lowerOpen
+        ]
+
+
+
+-- MIGRATION TESTS
+
+
+migrationTests : Test
+migrationTests =
+    describe "Migration"
+        [ migrationConstructorTests
+        , migrationToStringTests
+        , schemaVersionTests
+        ]
+
+
+migrationConstructorTests : Test
+migrationConstructorTests =
+    describe "constructors"
+        [ test "store creates CreateStore with keyPath" <|
+            \() ->
+                case Migration.store "users" "id" of
+                    Migration.CreateStore config ->
+                        Expect.equal
+                            ( "users", Just "id", False )
+                            ( config.name, config.keyPath, config.autoIncrement )
+
+                    _ ->
+                        Expect.fail "Expected CreateStore"
+        , test "autoStore creates CreateStore with autoIncrement" <|
+            \() ->
+                case Migration.autoStore "logs" of
+                    Migration.CreateStore config ->
+                        Expect.equal
+                            ( "logs", Nothing, True )
+                            ( config.name, config.keyPath, config.autoIncrement )
+
+                    _ ->
+                        Expect.fail "Expected CreateStore"
+        , test "index creates non-unique CreateIndex" <|
+            \() ->
+                case Migration.index "users" "byEmail" "email" of
+                    Migration.CreateIndex config ->
+                        Expect.equal
+                            ( "users", "byEmail", "email" )
+                            ( config.storeName, config.indexName, config.keyPath )
+
+                    _ ->
+                        Expect.fail "Expected CreateIndex"
+        , test "index is not unique" <|
+            \() ->
+                case Migration.index "users" "byEmail" "email" of
+                    Migration.CreateIndex config ->
+                        Expect.equal False config.unique
+
+                    _ ->
+                        Expect.fail "Expected CreateIndex"
+        , test "index is not multiEntry" <|
+            \() ->
+                case Migration.index "users" "byEmail" "email" of
+                    Migration.CreateIndex config ->
+                        Expect.equal False config.multiEntry
+
+                    _ ->
+                        Expect.fail "Expected CreateIndex"
+        , test "uniqueIndex creates unique index" <|
+            \() ->
+                case Migration.uniqueIndex "users" "byEmail" "email" of
+                    Migration.CreateIndex config ->
+                        Expect.equal True config.unique
+
+                    _ ->
+                        Expect.fail "Expected CreateIndex"
+        , test "uniqueIndex is not multiEntry" <|
+            \() ->
+                case Migration.uniqueIndex "users" "byEmail" "email" of
+                    Migration.CreateIndex config ->
+                        Expect.equal False config.multiEntry
+
+                    _ ->
+                        Expect.fail "Expected CreateIndex"
+        , test "multiEntryIndex creates multiEntry index" <|
+            \() ->
+                case Migration.multiEntryIndex "posts" "byTag" "tags" of
+                    Migration.CreateIndex config ->
+                        Expect.equal True config.multiEntry
+
+                    _ ->
+                        Expect.fail "Expected CreateIndex"
+        , test "multiEntryIndex is not unique" <|
+            \() ->
+                case Migration.multiEntryIndex "posts" "byTag" "tags" of
+                    Migration.CreateIndex config ->
+                        Expect.equal False config.unique
+
+                    _ ->
+                        Expect.fail "Expected CreateIndex"
+        , test "storeWithConfig passes config through" <|
+            \() ->
+                let
+                    cfg =
+                        { name = "custom"
+                        , keyPath = Just "myKey"
+                        , autoIncrement = True
+                        }
+                in
+                case Migration.storeWithConfig cfg of
+                    Migration.CreateStore config ->
+                        Expect.equal
+                            ( "custom", Just "myKey", True )
+                            ( config.name, config.keyPath, config.autoIncrement )
+
+                    _ ->
+                        Expect.fail "Expected CreateStore"
+        , test "DeleteStore holds name" <|
+            \() ->
+                case Migration.DeleteStore "oldStore" of
+                    Migration.DeleteStore name ->
+                        Expect.equal "oldStore" name
+
+                    _ ->
+                        Expect.fail "Expected DeleteStore"
+        , test "DeleteIndex holds store and index names" <|
+            \() ->
+                case Migration.DeleteIndex "myStore" "myIdx" of
+                    Migration.DeleteIndex sn in_ ->
+                        Expect.equal ( "myStore", "myIdx" ) ( sn, in_ )
+
+                    _ ->
+                        Expect.fail "Expected DeleteIndex"
+        ]
+
+
+migrationToStringTests : Test
+migrationToStringTests =
+    describe "migrationStepToString"
+        [ test "CreateStore with keyPath" <|
+            \() ->
+                Migration.migrationStepToString (Migration.store "users" "id")
+                    |> Expect.equal "CreateStore \"users\" (keyPath=id)"
+        , test "CreateStore with autoIncrement" <|
+            \() ->
+                Migration.migrationStepToString (Migration.autoStore "logs")
+                    |> Expect.equal "CreateStore \"logs\" (out-of-line keys, autoIncrement)"
+        , test "DeleteStore" <|
+            \() ->
+                Migration.migrationStepToString (Migration.DeleteStore "old")
+                    |> Expect.equal "DeleteStore \"old\""
+        , test "CreateIndex non-unique" <|
+            \() ->
+                Migration.migrationStepToString (Migration.index "users" "byEmail" "email")
+                    |> Expect.equal "CreateIndex \"byEmail\" on \"users\" (keyPath=email)"
+        , test "CreateIndex unique" <|
+            \() ->
+                Migration.migrationStepToString (Migration.uniqueIndex "users" "byEmail" "email")
+                    |> Expect.equal "CreateIndex \"byEmail\" on \"users\" (keyPath=email, unique)"
+        , test "CreateIndex multiEntry" <|
+            \() ->
+                Migration.migrationStepToString (Migration.multiEntryIndex "posts" "byTag" "tags")
+                    |> Expect.equal "CreateIndex \"byTag\" on \"posts\" (keyPath=tags, multiEntry)"
+        , test "DeleteIndex" <|
+            \() ->
+                Migration.migrationStepToString (Migration.DeleteIndex "users" "byEmail")
+                    |> Expect.equal "DeleteIndex \"byEmail\" from \"users\""
+        ]
+
+
+schemaVersionTests : Test
+schemaVersionTests =
+    describe "schemaVersion"
+        [ test "creates version entry" <|
+            \() ->
+                let
+                    entry = Migration.schemaVersion 1 [ Migration.store "t" "id" ]
+                in
+                Expect.equal 1 entry.version
+        , test "holds steps" <|
+            \() ->
+                let
+                    entry = Migration.schemaVersion 2
+                        [ Migration.store "a" "id"
+                        , Migration.index "a" "byX" "x"
+                        ]
+                in
+                Expect.equal 2 (List.length entry.steps)
+        , test "empty steps" <|
+            \() ->
+                let
+                    entry = Migration.schemaVersion 3 []
+                in
+                Expect.equal 0 (List.length entry.steps)
+        ]
+
+
+
+-- CURSOR TESTS
+
+
+cursorTests : Test
+cursorTests =
+    describe "Cursor"
+        [ directionTests
+        , stepTests
+        , cursorActionTests
+        ]
+
+
+directionTests : Test
+directionTests =
+    describe "directionToString"
+        [ test "Forward" <|
+            \() ->
+                Cursor.directionToString Cursor.Forward
+                    |> Expect.equal "next"
+        , test "Reverse" <|
+            \() ->
+                Cursor.directionToString Cursor.Reverse
+                    |> Expect.equal "prev"
+        , test "ForwardUnique" <|
+            \() ->
+                Cursor.directionToString Cursor.ForwardUnique
+                    |> Expect.equal "nextunique"
+        , test "ReverseUnique" <|
+            \() ->
+                Cursor.directionToString Cursor.ReverseUnique
+                    |> Expect.equal "prevunique"
+        ]
+
+
+stepTests : Test
+stepTests =
+    describe "Step"
+        [ test "Continue holds value" <|
+            \() ->
+                case Cursor.Continue 42 of
+                    Cursor.Continue v ->
+                        Expect.equal 42 v
+
+                    Cursor.Stop _ ->
+                        Expect.fail "Expected Continue"
+        , test "Stop holds value" <|
+            \() ->
+                case Cursor.Stop "done" of
+                    Cursor.Stop v ->
+                        Expect.equal "done" v
+
+                    Cursor.Continue _ ->
+                        Expect.fail "Expected Stop"
+        , test "Continue with list" <|
+            \() ->
+                case Cursor.Continue [ 1, 2, 3 ] of
+                    Cursor.Continue v ->
+                        Expect.equal [ 1, 2, 3 ] v
+
+                    Cursor.Stop _ ->
+                        Expect.fail "Expected Continue"
+        , test "Stop with empty" <|
+            \() ->
+                case Cursor.Stop [] of
+                    Cursor.Stop v ->
+                        Expect.equal [] v
+
+                    Cursor.Continue _ ->
+                        Expect.fail "Expected Stop"
+        ]
+
+
+cursorActionTests : Test
+cursorActionTests =
+    describe "CursorAction"
+        [ test "Keep" <|
+            \() ->
+                case Cursor.Keep of
+                    Cursor.Keep ->
+                        Expect.pass
+
+                    _ ->
+                        Expect.fail "Expected Keep"
+        , test "Replace holds value" <|
+            \() ->
+                case Cursor.Replace "new" of
+                    Cursor.Replace v ->
+                        Expect.equal "new" v
+
+                    _ ->
+                        Expect.fail "Expected Replace"
+        , test "Delete" <|
+            \() ->
+                case Cursor.Delete of
+                    Cursor.Delete ->
+                        Expect.pass
+
+                    _ ->
+                        Expect.fail "Expected Delete"
+        , test "Replace with int" <|
+            \() ->
+                case Cursor.Replace 99 of
+                    Cursor.Replace v ->
+                        Expect.equal 99 v
+
+                    _ ->
+                        Expect.fail "Expected Replace"
+        ]
+
+
+
+-- TRANSACTION MODE TESTS
+
+
+transactionModeTests : Test
+transactionModeTests =
+    describe "transactionModeToString"
+        [ test "ReadOnly" <|
+            \() ->
+                IndexedDb.transactionModeToString IndexedDb.ReadOnly
+                    |> Expect.equal "readonly"
+        , test "ReadWrite" <|
+            \() ->
+                IndexedDb.transactionModeToString IndexedDb.ReadWrite
+                    |> Expect.equal "readwrite"
+        ]

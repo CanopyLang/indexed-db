@@ -1,0 +1,167 @@
+module IndexedDb.Range exposing
+    ( Range(..)
+    , only
+    , lowerBound
+    , upperBound
+    , bound
+    , rangeToConfig
+    , encodeRange
+    , encodeMaybeRange
+    )
+
+
+{-| Key range constructors for filtering IndexedDB queries.
+
+Wraps the browser's IDBKeyRange API with type-safe constructors.
+
+@docs Range, only, lowerBound, upperBound, bound, rangeToConfig
+@docs encodeRange, encodeMaybeRange
+-}
+
+
+import Json.Encode as Encode
+
+
+{-| A key range used to filter queries on stores and indexes.
+
+Represents the different types of IDBKeyRange values that can be
+constructed for use in IndexedDB queries.
+-}
+type Range
+    = Only Encode.Value
+    | LowerBound Encode.Value Bool
+    | UpperBound Encode.Value Bool
+    | Bound Encode.Value Encode.Value Bool Bool
+
+
+{-| A range containing only the given key. Equivalent to IDBKeyRange.only().
+
+    IndexedDb.Range.only (Json.Encode.string "user-42")
+-}
+only : Encode.Value -> Range
+only value =
+    Only value
+
+
+{-| A range with a lower bound. The Bool controls whether the bound is open
+(True = exclusive, the bound value is excluded) or closed (False = inclusive).
+
+    -- All keys >= 10
+    IndexedDb.Range.lowerBound (Json.Encode.int 10) False
+
+    -- All keys > 10
+    IndexedDb.Range.lowerBound (Json.Encode.int 10) True
+-}
+lowerBound : Encode.Value -> Bool -> Range
+lowerBound value isOpen =
+    LowerBound value isOpen
+
+
+{-| A range with an upper bound. The Bool controls open (True) or closed (False).
+
+    -- All keys <= 100
+    IndexedDb.Range.upperBound (Json.Encode.int 100) False
+-}
+upperBound : Encode.Value -> Bool -> Range
+upperBound value isOpen =
+    UpperBound value isOpen
+
+
+{-| A range with both lower and upper bounds. The first Bool controls the lower
+bound (open/closed), the second Bool controls the upper bound.
+
+    -- All keys where 10 <= key <= 100
+    IndexedDb.Range.bound (Json.Encode.int 10) (Json.Encode.int 100) False False
+-}
+bound : Encode.Value -> Encode.Value -> Bool -> Bool -> Range
+bound lower upper lowerOpen upperOpen =
+    Bound lower upper lowerOpen upperOpen
+
+
+{-| Convert a Range to a configuration record for the FFI layer.
+
+Returns a record with the range type as a string and the relevant
+parameters, which the JavaScript side can use to construct an IDBKeyRange.
+-}
+rangeToConfig : Range -> { rangeType : String, lower : Encode.Value, upper : Encode.Value, lowerOpen : Bool, upperOpen : Bool }
+rangeToConfig range =
+    case range of
+        Only value ->
+            { rangeType = "only"
+            , lower = value
+            , upper = Encode.null
+            , lowerOpen = False
+            , upperOpen = False
+            }
+
+        LowerBound value isOpen ->
+            { rangeType = "lowerBound"
+            , lower = value
+            , upper = Encode.null
+            , lowerOpen = isOpen
+            , upperOpen = False
+            }
+
+        UpperBound value isOpen ->
+            { rangeType = "upperBound"
+            , lower = Encode.null
+            , upper = value
+            , lowerOpen = False
+            , upperOpen = isOpen
+            }
+
+        Bound lower upper lowerOpen upperOpen ->
+            { rangeType = "bound"
+            , lower = lower
+            , upper = upper
+            , lowerOpen = lowerOpen
+            , upperOpen = upperOpen
+            }
+
+
+{-| Encode a Range to a JSON value for the FFI layer. -}
+encodeRange : Range -> Encode.Value
+encodeRange range =
+    case range of
+        Only value ->
+            Encode.object
+                [ ( "type", Encode.string "only" )
+                , ( "value", value )
+                ]
+
+        LowerBound value isOpen ->
+            Encode.object
+                [ ( "type", Encode.string "lowerBound" )
+                , ( "value", value )
+                , ( "open", Encode.bool isOpen )
+                ]
+
+        UpperBound value isOpen ->
+            Encode.object
+                [ ( "type", Encode.string "upperBound" )
+                , ( "value", value )
+                , ( "open", Encode.bool isOpen )
+                ]
+
+        Bound lower upper lowerOpen upperOpen ->
+            Encode.object
+                [ ( "type", Encode.string "bound" )
+                , ( "lower", lower )
+                , ( "upper", upper )
+                , ( "lowerOpen", Encode.bool lowerOpen )
+                , ( "upperOpen", Encode.bool upperOpen )
+                ]
+
+
+{-| Encode a Maybe Range to a JSON value for the FFI layer.
+
+Nothing encodes to null, Just range encodes to the range object.
+-}
+encodeMaybeRange : Maybe Range -> Encode.Value
+encodeMaybeRange maybeRange =
+    case maybeRange of
+        Just range ->
+            encodeRange range
+
+        Nothing ->
+            Encode.null
