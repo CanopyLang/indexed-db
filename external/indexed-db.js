@@ -260,6 +260,27 @@ function deleteDatabase(name) {
 // TRANSACTIONS
 
 /**
+ * Create a transaction and attach an onabort handler so that auto-aborted
+ * transactions (e.g. due to an unhandled error or quota exceeded) surface as
+ * a Canopy Task failure rather than silently completing.
+ *
+ * @param {IDBDatabase} db
+ * @param {string[]} storeNames
+ * @param {string} mode
+ * @param {function} callback - The scheduler callback for the enclosing Task
+ * @returns {IDBTransaction}
+ */
+function _createTxn(db, storeNames, mode, callback) {
+    var txn = db.transaction(storeNames, mode);
+    txn.onabort = function() {
+        var err = txn.error || new DOMException('Transaction aborted', 'AbortError');
+        callback(_Scheduler_fail(_mapError(err)));
+    };
+    return txn;
+}
+
+
+/**
  * Create a transaction.
  *
  * @canopy-type a -> b -> String -> Task c d
@@ -269,7 +290,7 @@ var createTransaction = F3(function(db, storeNames, mode) {
     return _Scheduler_binding(function(callback) {
         try {
             var names = _listToArray(storeNames);
-            var txn = db.transaction(names, mode);
+            var txn = _createTxn(db, names, mode, callback);
             callback(_Scheduler_succeed(txn));
         } catch (e) {
             callback(_Scheduler_fail(_mapError(e)));
@@ -287,7 +308,7 @@ var createTransaction = F3(function(db, storeNames, mode) {
 var storePut = F3(function(db, storeName, value) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readwrite');
+            var txn = _createTxn(db, [storeName], 'readwrite', callback);
             var store = txn.objectStore(storeName);
             var request = store.put(value);
             request.onsuccess = function() {
@@ -309,7 +330,7 @@ var storePut = F3(function(db, storeName, value) {
 var storePutWithKey = F4(function(db, storeName, key, value) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readwrite');
+            var txn = _createTxn(db, [storeName], 'readwrite', callback);
             var store = txn.objectStore(storeName);
             var request = store.put(value, key);
             request.onsuccess = function() {
@@ -373,7 +394,7 @@ var storePutWithKeyIn = F4(function(txn, storeName, key, value) {
 var storeGet = F4(function(db, storeName, decoder, key) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readonly');
+            var txn = _createTxn(db, [storeName], 'readonly', callback);
             var store = txn.objectStore(storeName);
             var request = store.get(key);
             request.onsuccess = function() {
@@ -434,7 +455,7 @@ var storeGetIn = F4(function(txn, storeName, decoder, key) {
 var storeGetAll = F4(function(db, storeName, decoder, rangeJson) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readonly');
+            var txn = _createTxn(db, [storeName], 'readonly', callback);
             var store = txn.objectStore(storeName);
             var range = _toKeyRange(rangeJson);
             var request = range !== undefined ? store.getAll(range) : store.getAll();
@@ -499,7 +520,7 @@ var storeGetAllIn = F4(function(txn, storeName, decoder, rangeJson) {
 var storeGetAllWithLimit = F5(function(db, storeName, decoder, rangeJson, limit) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readonly');
+            var txn = _createTxn(db, [storeName], 'readonly', callback);
             var store = txn.objectStore(storeName);
             var range = _toKeyRange(rangeJson);
             var request = range !== undefined ? store.getAll(range, limit) : store.getAll(null, limit);
@@ -532,7 +553,7 @@ var storeGetAllWithLimit = F5(function(db, storeName, decoder, rangeJson, limit)
 var storeDelete = F3(function(db, storeName, key) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readwrite');
+            var txn = _createTxn(db, [storeName], 'readwrite', callback);
             var store = txn.objectStore(storeName);
             var request = store.delete(key);
             request.onsuccess = function() {
@@ -575,7 +596,7 @@ var storeDeleteIn = F3(function(txn, storeName, key) {
 var storeDeleteRange = F3(function(db, storeName, rangeJson) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readwrite');
+            var txn = _createTxn(db, [storeName], 'readwrite', callback);
             var store = txn.objectStore(storeName);
             var keyRange = _toKeyRange(rangeJson);
             var request = store.delete(keyRange);
@@ -598,7 +619,7 @@ var storeDeleteRange = F3(function(db, storeName, rangeJson) {
 var storeClear = F2(function(db, storeName) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readwrite');
+            var txn = _createTxn(db, [storeName], 'readwrite', callback);
             var store = txn.objectStore(storeName);
             var request = store.clear();
             request.onsuccess = function() {
@@ -641,7 +662,7 @@ var storeClearIn = F2(function(txn, storeName) {
 var storeCount = F3(function(db, storeName, rangeJson) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readonly');
+            var txn = _createTxn(db, [storeName], 'readonly', callback);
             var store = txn.objectStore(storeName);
             var range = _toKeyRange(rangeJson);
             var request = range !== undefined ? store.count(range) : store.count();
@@ -686,7 +707,7 @@ var storeCountIn = F3(function(txn, storeName, rangeJson) {
 var storeGetAllKeys = F3(function(db, storeName, rangeJson) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readonly');
+            var txn = _createTxn(db, [storeName], 'readonly', callback);
             var store = txn.objectStore(storeName);
             var range = _toKeyRange(rangeJson);
             var request = range !== undefined ? store.getAllKeys(range) : store.getAllKeys();
@@ -712,7 +733,7 @@ var storeGetAllKeys = F3(function(db, storeName, rangeJson) {
 var indexGet = F5(function(db, storeName, indexName, decoder, key) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readonly');
+            var txn = _createTxn(db, [storeName], 'readonly', callback);
             var store = txn.objectStore(storeName);
             var idx = store.index(indexName);
             var request = idx.get(key);
@@ -775,7 +796,7 @@ var indexGetIn = F5(function(txn, storeName, indexName, decoder, key) {
 var indexGetAll = F5(function(db, storeName, indexName, decoder, rangeJson) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readonly');
+            var txn = _createTxn(db, [storeName], 'readonly', callback);
             var store = txn.objectStore(storeName);
             var idx = store.index(indexName);
             var range = _toKeyRange(rangeJson);
@@ -842,7 +863,7 @@ var indexGetAllIn = F5(function(txn, storeName, indexName, decoder, rangeJson) {
 var indexGetAllWithLimit = F6(function(db, storeName, indexName, decoder, rangeJson, limit) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readonly');
+            var txn = _createTxn(db, [storeName], 'readonly', callback);
             var store = txn.objectStore(storeName);
             var idx = store.index(indexName);
             var range = _toKeyRange(rangeJson);
@@ -876,7 +897,7 @@ var indexGetAllWithLimit = F6(function(db, storeName, indexName, decoder, rangeJ
 var indexGetKey = F4(function(db, storeName, indexName, key) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readonly');
+            var txn = _createTxn(db, [storeName], 'readonly', callback);
             var store = txn.objectStore(storeName);
             var idx = store.index(indexName);
             var request = idx.getKey(key);
@@ -903,7 +924,7 @@ var indexGetKey = F4(function(db, storeName, indexName, key) {
 var indexGetAllKeys = F4(function(db, storeName, indexName, rangeJson) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readonly');
+            var txn = _createTxn(db, [storeName], 'readonly', callback);
             var store = txn.objectStore(storeName);
             var idx = store.index(indexName);
             var range = _toKeyRange(rangeJson);
@@ -927,7 +948,7 @@ var indexGetAllKeys = F4(function(db, storeName, indexName, rangeJson) {
 var indexCount = F4(function(db, storeName, indexName, rangeJson) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readonly');
+            var txn = _createTxn(db, [storeName], 'readonly', callback);
             var store = txn.objectStore(storeName);
             var idx = store.index(indexName);
             var range = _toKeyRange(rangeJson);
@@ -954,7 +975,7 @@ var indexCount = F4(function(db, storeName, indexName, rangeJson) {
 var cursorFold = F7(function(db, storeName, decoder, rangeJson, direction, step, init) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readonly');
+            var txn = _createTxn(db, [storeName], 'readonly', callback);
             var store = txn.objectStore(storeName);
             var range = _toKeyRange(rangeJson);
             var request = store.openCursor(range, direction);
@@ -1027,7 +1048,7 @@ var cursorFoldIn = F7(function(txn, storeName, decoder, rangeJson, direction, st
 var cursorFoldIndex = F8(function(db, storeName, indexName, decoder, rangeJson, direction, step, init) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readonly');
+            var txn = _createTxn(db, [storeName], 'readonly', callback);
             var store = txn.objectStore(storeName);
             var idx = store.index(indexName);
             var range = _toKeyRange(rangeJson);
@@ -1065,7 +1086,7 @@ var cursorFoldIndex = F8(function(db, storeName, indexName, decoder, rangeJson, 
 var cursorFoldWhile = F7(function(db, storeName, decoder, rangeJson, direction, step, init) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readonly');
+            var txn = _createTxn(db, [storeName], 'readonly', callback);
             var store = txn.objectStore(storeName);
             var range = _toKeyRange(rangeJson);
             var request = store.openCursor(range, direction);
@@ -1107,7 +1128,7 @@ var cursorFoldWhile = F7(function(db, storeName, decoder, rangeJson, direction, 
 var cursorUpdate = F7(function(db, storeName, encoder, decoder, rangeJson, direction, action) {
     return _Scheduler_binding(function(callback) {
         try {
-            var txn = db.transaction([storeName], 'readwrite');
+            var txn = _createTxn(db, [storeName], 'readwrite', callback);
             var store = txn.objectStore(storeName);
             var range = _toKeyRange(rangeJson);
             var request = store.openCursor(range, direction);
